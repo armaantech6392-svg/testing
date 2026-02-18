@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Voice Particles</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Arial', sans-serif;
+            background: black;
+        }
+        #canvas-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        #status {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            background: rgba(0,0,0,0.6);
+            padding: 12px 24px;
+            border-radius: 50px;
+            font-size: 16px;
+            z-index: 100;
+            border: 1px solid rgba(255,255,255,0.2);
+            backdrop-filter: blur(5px);
+        }
+        #mic-btn {
+            position: absolute;
+            bottom: 100px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #ff3366;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 60px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            z-index: 100;
+            box-shadow: 0 0 30px rgba(255,51,102,0.5);
+            border: 1px solid rgba(255,255,255,0.3);
+        }
+        #mic-btn.active {
+            background: #4CAF50;
+            box-shadow: 0 0 30px rgba(76,175,80,0.5);
+        }
+        #spoken-text {
+            position: absolute;
+            top: 30%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 48px;
+            font-weight: bold;
+            text-align: center;
+            width: 90%;
+            z-index: 100;
+            text-shadow: 0 0 20px #ff3366;
+            letter-spacing: 4px;
+        }
+        @media (max-width: 600px) {
+            #spoken-text { font-size: 32px; }
+            #mic-btn { padding: 12px 24px; font-size: 16px; }
+        }
+        .hint {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: rgba(255,255,255,0.5);
+            font-size: 12px;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body>
+    <div class="hint">🎤 Speak: "love", "hello", "india", "code", "music"</div>
+    <div id="spoken-text">⚡</div>
+    <button id="mic-btn">🎤 START MICROPHONE</button>
+    <div id="status">🔴 Microphone off</div>
+    <div id="canvas-container"></div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.128.0/build/three.module.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'https://unpkg.com/three@0.128.0/examples/jsm/controls/OrbitControls.js';
+
+        // --- SETUP ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050510);
+        
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 2, 15);
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 0.8;
+        controls.enableZoom = true;
+        controls.enablePan = false;
+        controls.maxPolarAngle = Math.PI / 2;
+
+        // LIGHTING
+        const ambientLight = new THREE.AmbientLight(0x404060);
+        scene.add(ambientLight);
+        
+        const light = new THREE.PointLight(0xff3366, 2, 20);
+        light.position.set(2, 3, 5);
+        scene.add(light);
+
+        // BACKGROUND STARS
+        const starsGeo = new THREE.BufferGeometry();
+        const starsCount = 1000;
+        const starPos = new Float32Array(starsCount * 3);
+        for (let i = 0; i < starsCount * 3; i += 3) {
+            starPos[i] = (Math.random() - 0.5) * 200;
+            starPos[i+1] = (Math.random() - 0.5) * 200;
+            starPos[i+2] = (Math.random() - 0.5) * 200;
+        }
+        starsGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+        const starsMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.1 });
+        const stars = new THREE.Points(starsGeo, starsMat);
+        scene.add(stars);
+
+        // --- MAIN PARTICLES (SINGLE COLOR - CYAN) ---
+        const particleCount = 3000;
+        const geometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(particleCount * 3);
+        const initialPositions = [];
+
+        for (let i = 0; i < particleCount; i++) {
+            const radius = 5;
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos(2 * Math.random() - 1);
+            
+            const x = radius * Math.sin(phi) * Math.cos(theta);
+            const y = radius * Math.sin(phi) * Math.sin(theta);
+            const z = radius * Math.cos(phi);
+            
+            positions[i*3] = x;
+            positions[i*3+1] = y;
+            positions[i*3+2] = z;
+            
+            initialPositions.push({x, y, z});
+        }
+        
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        
+        // SINGLE COLOR - CYAN (#00ffff)
+        const material = new THREE.PointsMaterial({ 
+            color: 0x00ffff,
+            size: 0.15, 
+            blending: THREE.AdditiveBlending,
+            sizeAttenuation: true
+        });
+        
+        const particles = new THREE.Points(geometry, material);
+        scene.add(particles);
+
+        // --- TARGET POSITIONS FOR TEXT ---
+        let targetPositions = initialPositions.map(p => ({x: p.x, y: p.y, z: p.z}));
+        let transitionProgress = 0;
+        let currentPhase = 'scatter';
+        let currentDisplayText = '⚡';
+
+        // --- SPEECH RECOGNITION ---
+        let recognition;
+        let isListening = false;
+        let isMicActive = false;
+        
+        // Audio analysis
+        let audioContext, analyser, microphone;
+        let averageVolume = 0;
+
+        const micBtn = document.getElementById('mic-btn');
+        const statusDiv = document.getElementById('status');
+        const spokenTextDiv = document.getElementById('spoken-text');
+
+        // Initialize speech recognition
+        function initSpeech() {
+            if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+                statusDiv.innerHTML = '❌ Speech not supported';
+                return;
+            }
+            
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            recognition = new SpeechRecognition();
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.lang = 'en-US';
+            
+            recognition.onstart = () => {
+                isListening = true;
+                statusDiv.innerHTML = '🟢 Listening...';
+            };
+            
+            recognition.onend = () => {
+                isListening = false;
+                statusDiv.innerHTML = '🟡 Microphone on';
+                
+                // Return to scatter after silence
+                setTimeout(() => {
+                    if (!isListening) {
+                        currentPhase = 'scatter';
+                        spokenTextDiv.innerHTML = '⚡';
+                    }
+                }, 2000);
+            };
+            
+            recognition.onresult = (event) => {
+                let finalText = '';
+                for (let i = event.resultIndex; i < event.results.length; i++) {
+                    if (event.results[i].isFinal) {
+                        finalText = event.results[i][0].transcript.trim();
+                    }
+                }
+                
+                if (finalText) {
+                    handleSpeech(finalText.toLowerCase());
+                }
+            };
+        }
+
+        // Handle spoken text
+        function handleSpeech(text) {
+            // Clean text
+            let displayText = text.toUpperCase();
+            
+            // Map common phrases
+            if (text.includes('love') || text.includes('i love you')) {
+                displayText = 'I LOVE YOU';
+            } else if (text.includes('hello')) {
+                displayText = 'HELLO';
+            } else if (text.includes('india')) {
+                displayText = 'INDIA';
+            } else if (text.includes('code')) {
+                displayText = 'CODE';
+            } else if (text.includes('music')) {
+                displayText = 'MUSIC';
+            } else {
+                // Use first 10 chars max
+                displayText = text.substring(0, 10).toUpperCase();
+            }
+            
+            spokenTextDiv.innerHTML = displayText;
+            currentDisplayText = displayText;
+            
+            // Generate text shape
+            generateTextShape(displayText);
+            currentPhase = 'text';
+            transitionProgress = 0;
+        }
+
+        // Generate text positions (simplified)
+        function generateTextShape(text) {
+            const len = text.length;
+            const startX = - (len * 1.5) / 2;
+            
+            for (let i = 0; i < particleCount; i++) {
+                const charIndex = Math.floor((i / particleCount) * len);
+                const offset = (i % (Math.floor(particleCount/len))) / (particleCount/len);
+                
+                targetPositions[i] = {
+                    x: startX + charIndex * 1.5 + (Math.random() * 0.5 - 0.25),
+                    y: Math.sin(offset * Math.PI * 2) * 1.2 + (Math.random() * 0.3),
+                    z: (Math.random() - 0.5) * 1.5
+                };
+            }
+        }
+
+        // Toggle microphone
+        async function toggleMic() {
+            if (!isMicActive) {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    
+                    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                    analyser = audioContext.createAnalyser();
+                    analyser.fftSize = 256;
+                    
+                    const source = audioContext.createMediaStreamSource(stream);
+                    source.connect(analyser);
+                    
+                    audioData = new Uint8Array(analyser.frequencyBinCount);
+                    
+                    await audioContext.resume();
+                    
+                    isMicActive = true;
+                    microphone = stream;
+                    
+                    if (recognition) recognition.start();
+                    
+                    micBtn.innerHTML = '⏹️ STOP MICROPHONE';
+                    micBtn.classList.add('active');
+                    statusDiv.innerHTML = '🟢 Listening...';
+                    
+                } catch (err) {
+                    statusDiv.innerHTML = '❌ Microphone access denied';
+                }
+            } else {
+                if (microphone) microphone.getTracks().forEach(t => t.stop());
+                if (audioContext) await audioContext.close();
+                if (recognition && isListening) recognition.stop();
+                
+                isMicActive = false;
+                audioContext = null;
+                analyser = null;
+                averageVolume = 0;
+                
+                micBtn.innerHTML = '🎤 START MICROPHONE';
+                micBtn.classList.remove('active');
+                statusDiv.innerHTML = '🔴 Microphone off';
+                currentPhase = 'scatter';
+                spokenTextDiv.innerHTML = '⚡';
+            }
+        }
+
+        micBtn.addEventListener('click', toggleMic);
+        initSpeech();
+
+        // --- ANIMATION LOOP ---
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            // Audio analysis
+            if (isMicActive && analyser) {
+                analyser.getByteFrequencyData(audioData);
+                let sum = 0;
+                for (let i = 0; i < audioData.length; i++) sum += audioData[i];
+                averageVolume += (sum / audioData.length / 256 - averageVolume) * 0.1;
+            } else {
+                averageVolume *= 0.95;
+            }
+            
+            // Transition between scatter and text
+            if (currentPhase === 'text') {
+                transitionProgress += 0.02 + averageVolume * 0.03;
+                if (transitionProgress > 1) transitionProgress = 1;
+            } else {
+                transitionProgress -= 0.01;
+                if (transitionProgress < 0) transitionProgress = 0;
+            }
+            
+            // Smooth easing
+            const t = transitionProgress < 0.5 
+                ? 2 * transitionProgress * transitionProgress 
+                : 1 - Math.pow(-2 * transitionProgress + 2, 2) / 2;
+            
+            // Update particle positions
+            const pos = geometry.attributes.position.array;
+            for (let i = 0; i < particleCount; i++) {
+                const ix = i * 3;
+                const initial = initialPositions[i];
+                const target = targetPositions[i] || initial;
+                
+                pos[ix] = initial.x * (1 - t) + target.x * t;
+                pos[ix+1] = initial.y * (1 - t) + target.y * t;
+                pos[ix+2] = initial.z * (1 - t) + target.z * t;
+                
+                // Audio jitter
+                if (averageVolume > 0.1) {
+                    pos[ix] += (Math.random() - 0.5) * averageVolume;
+                    pos[ix+1] += (Math.random() - 0.5) * averageVolume;
+                    pos[ix+2] += (Math.random() - 0.5) * averageVolume;
+                }
+            }
+            
+            geometry.attributes.position.needsUpdate = true;
+            
+            // Adjust size and rotation
+            particles.material.size = 0.1 + averageVolume * 0.2;
+            controls.autoRotateSpeed = 0.5 + averageVolume * 1.5;
+            
+            stars.rotation.y += 0.0002;
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        // Resize handler
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
